@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">8MB</string>
+    <string name="share_label">Compress with 8MB</string>
+    <string name="pick_video">Pick a video</string>
+    <string name="compressing">Compressing</string>
+    <string name="done">Done</string>
+    <string name="share">Share</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="another">Compress another</string>
+    <string name="recompress">Recompress tighter</string>
+    <string name="channel_compression_name">Compression</string>
+    <string name="channel_compression_desc">Ongoing video compression progress</string>
+</resources>
