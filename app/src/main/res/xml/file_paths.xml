@@ -1,6 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <external-files-path name="shared" path="shared/" />
-    <external-files-path name="compressed" path="compressed/" />
-    <cache-path name="cache" path="." />
+    <cache-path name="out" path="out/" />
 </paths>

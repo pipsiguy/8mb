@@ -1,49 +1,71 @@
 package app.eightmb
 
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.Composable
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
+import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import app.eightmb.ui.CompressingScreen
+import app.eightmb.ui.AppTheme
 import app.eightmb.ui.DoneScreen
-import app.eightmb.ui.ErrorScreen
+import app.eightmb.ui.FailedScreen
 import app.eightmb.ui.HomeScreen
-import app.eightmb.ui.PreparingScreen
-import app.eightmb.ui.theme.EightMBTheme
-import app.eightmb.vm.CompressViewModel
-import app.eightmb.vm.UiState
+import app.eightmb.ui.WorkingScreen
+import java.io.File
 
 class MainActivity : ComponentActivity() {
+    private val vm: CompressViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        // Only on a fresh launch: a rotated or restored activity still carries
+        // the old intent and must not start the same video again.
+        if (savedInstanceState == null) handle(intent)
+
         setContent {
-            EightMBTheme {
-                val vm: CompressViewModel = viewModel()
-                val snackbar = remember { SnackbarHostState() }
-                handleIncomingIntent(intent, vm)
-                Scaffold(
-                    snackbarHost = { SnackbarHost(snackbar) },
-                ) { padding ->
-                    Box(Modifier.fillMaxSize()) {
-                        val _unused = padding
-                        Root(vm = vm, snackbar = snackbar)
-                    }
+            AppTheme {
+                val ui by vm.ui.collectAsStateWithLifecycle()
+                val target by vm.target.collectAsStateWithLifecycle()
+                val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+                    if (uri != null) vm.start(uri)
+                }
+
+                // Back from a result goes home; back while working just hides
+                // the app and lets the compression carry on.
+                BackHandler(enabled = ui !is Ui.Home) {
+                    if (ui is Ui.Working) moveTaskToBack(true) else vm.home()
+                }
+
+                when (val state = ui) {
+                    Ui.Home -> HomeScreen(
+                        target = target,
+                        onTarget = vm::setTarget,
+                        onPick = {
+                            picker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        },
+                    )
+                    is Ui.Working -> WorkingScreen(state, onCancel = vm::cancel)
+                    is Ui.Done -> DoneScreen(
+                        state = state,
+                        onShare = { share(this, state.file, state.mime) },
+                        onSave = vm::save,
+                        onNew = vm::home,
+                    )
+                    is Ui.Failed -> FailedScreen(state, onBack = vm::home)
                 }
             }
         }
@@ -52,34 +74,27 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handle(intent)
     }
 
-    companion object {
-        fun handleIncomingIntent(intent: Intent?, vm: CompressViewModel) {
-            if (intent == null) return
-            val uri: Uri? = when (intent.action) {
-                Intent.ACTION_VIEW -> intent.data
-                Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(
-                    intent, Intent.EXTRA_STREAM, Uri::class.java
-                )
-                else -> null
-            }
-            if (uri != null && intent.getBooleanExtra("consumed", false).not()) {
-                intent.putExtra("consumed", true)
-                vm.start(uri)
-            }
+    /** A video shared to us, or opened with us, starts compressing straight away. */
+    private fun handle(intent: Intent?) {
+        val uri: Uri? = when (intent?.action) {
+            Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            Intent.ACTION_VIEW -> intent.data
+            else -> null
         }
+        if (uri != null) vm.start(uri)
     }
 }
 
-@Composable
-private fun Root(vm: CompressViewModel, snackbar: SnackbarHostState) {
-    val state by vm.state.collectAsStateWithLifecycle()
-    when (val s = state) {
-        UiState.Idle -> HomeScreen(vm)
-        is UiState.Preparing -> PreparingScreen()
-        is UiState.Compressing -> CompressingScreen(s, onCancel = vm::cancel)
-        is UiState.Done -> DoneScreen(s, vm, snackbar)
-        is UiState.Error -> ErrorScreen(s.message, onRetry = vm::backToIdle)
-    }
+private fun share(context: Context, file: File, mime: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.share", file)
+    val send = Intent(Intent.ACTION_SEND)
+        .setType(mime)
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    // The clip is what lets the share sheet itself read the file for its preview.
+    send.clipData = ClipData.newRawUri(null, uri)
+    context.startActivity(Intent.createChooser(send, null))
 }

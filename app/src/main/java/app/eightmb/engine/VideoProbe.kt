@@ -3,37 +3,51 @@ package app.eightmb.engine
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
-
-data class VideoInfo(
-    val durationMs: Long,
-    val width: Int,
-    val height: Int,
-    val bitrateBps: Int,
-    val sizeBytes: Long,
-    val mimeType: String?,
-)
+import android.provider.OpenableColumns
 
 object VideoProbe {
-    fun probe(context: Context, uri: Uri): VideoInfo {
+    /** Reads the video's shape straight from its Uri. Nothing is copied. */
+    fun probe(context: Context, uri: Uri): Source {
         val retriever = MediaMetadataRetriever()
-        val sizeBytes = runCatching {
-            context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize }
-        }.getOrNull() ?: 0L
-        return try {
+        try {
             retriever.setDataSource(context, uri)
-            val duration = retriever.ext(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val width = retriever.ext(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
-            val height = retriever.ext(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
-            val rotation = retriever.ext(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-            val bitrate = retriever.ext(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0
-            val mime = retriever.ext(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
-            val (w, h) = if (rotation == 90 || rotation == 270) height to width else width to height
-            VideoInfo(duration, w, h, bitrate, sizeBytes, mime)
+            val duration = retriever.long(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            val width = retriever.long(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
+            val height = retriever.long(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt()
+            val rotation = retriever.long(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION).toInt()
+            val frames = retriever.long(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT)
+            val hasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != null
+            val sideways = rotation == 90 || rotation == 270
+            return Source(
+                durationMs = duration,
+                width = if (sideways) height else width,
+                height = if (sideways) width else height,
+                fps = if (frames > 0 && duration > 0) frames * 1000f / duration else 0f,
+                hasAudio = hasAudio,
+                sizeBytes = size(context, uri),
+            )
         } finally {
             runCatching { retriever.release() }
         }
     }
 
-    private fun MediaMetadataRetriever.ext(key: Int): String? =
-        runCatching { extractMetadata(key) }.getOrNull()
+    private fun size(context: Context, uri: Uri): Long {
+        val resolver = context.contentResolver
+        runCatching {
+            resolver.openAssetFileDescriptor(uri, "r")?.use { fd ->
+                if (fd.length > 0) return fd.length
+                val stat = fd.parcelFileDescriptor.statSize
+                if (stat > 0) return stat
+            }
+        }
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) return c.getLong(0)
+            }
+        }
+        return 0
+    }
+
+    private fun MediaMetadataRetriever.long(key: Int): Long =
+        runCatching { extractMetadata(key)?.toLongOrNull() }.getOrNull() ?: 0L
 }

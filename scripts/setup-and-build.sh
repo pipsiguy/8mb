@@ -17,10 +17,10 @@ fi
 export ANDROID_HOME
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
 
-if [ ! -d "$ANDROID_HOME/platforms/android-34" ] || [ ! -d "$ANDROID_HOME/build-tools/34.0.0" ]; then
+if [ ! -d "$ANDROID_HOME/platforms/android-35" ] || [ ! -d "$ANDROID_HOME/build-tools/34.0.0" ]; then
   echo "==> Installing Android SDK packages..."
   yes | sdkmanager --licenses >/dev/null 2>&1 || true
-  sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+  sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0"
 fi
 
 PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"

@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "8MB"
+rootProject.name = "20MB"
 include(":app")

@@ -1,45 +1,66 @@
-# 8MB
+# 20MB
 
-A tiny Android app that crunches a video down to fit under Discord's upload limit and hands it back to the share sheet. Built for a Samsung Z Fold 6, works on anything with Android 8+.
+A small Android app that shrinks a video until it fits under 20 MB (or 10 / 50 MB), then hands it to the share sheet. Made for sending memes and clips to apps with an upload limit.
 
-## What it does
-- **Pick a video** from the photo picker (no permissions on Android 13+), or
-- **Share a video to 8MB** from Instagram/TikTok/Gallery — it appears in the system share sheet for any `video/*`.
-- Calculates a target bitrate from the video's duration and your chosen size budget (8/10/25/50 MB), with automatic resolution downscaling if the bitrate would be too low for the source resolution.
-- Transcodes via **AndroidX Media3 Transformer** (hardware-accelerated MediaCodec, H.264 + AAC, MP4, streamable).
-- Runs inside a media-processing foreground service so you can hop to Discord mid-compress.
-- When done, tap **Share** to open the chooser and send straight to Discord, **Save** to drop it in `Movies/8MB`, or **Another** to go again.
+## Using it
+
+- Open the app and tap **Choose a video**, or
+- in any app, **Share** a video and pick **Compress with 20MB**. It starts straight away.
+
+When it finishes you get the new size, **Share**, **Save** (to `Movies/20MB` in your gallery) and **New video**. If the video was already under the limit it is passed through untouched.
+
+Videos only. Images and GIFs are not handled.
+
+## It doesn't grow
+
+v1 got bigger every time it was used: it copied each source video into its own storage, wrote the result beside it, and never deleted either one.
+
+v2 keeps nothing:
+
+- The source is read where it is. No copy is made.
+- Results go to the app's cache folder. Only results from the last 30 minutes are kept, and never more than 3, so an app you shared to has time to read the file. The rest are deleted the next time the app opens or compresses.
+- Installing v2 over v1 deletes everything v1 left behind the first time it opens. It has the same app id and signing key, so it installs as an update.
+
+The only files that stay are ones you put in your gallery with **Save**.
+
+## How it hits the size
+
+```
+total bitrate = target bytes x 8 x 0.93 / duration      # 7% headroom
+audio         = 128 / 96 / 64 kbps AAC, depending on the budget
+video         = total - audio                            # H.264, hardware encoder
+resolution    = largest of 1080 / 720 / 540 / 480 / 360 / 240p that still gets
+                0.08 bits per pixel per frame at that bitrate
+frame rate    = kept, unless it is 60 fps and the budget can't afford it (then 30)
+```
+
+If a pass still comes out over the limit, the bitrate is scaled down by how far off it was and the video is encoded again from the original, up to three passes. A video too long to fit even at the lowest setting is reported as such rather than pretending.
+
+Encoding is done by AndroidX Media3 Transformer. A foreground service keeps it running if you switch apps.
 
 ## Build
+
 ```bash
 bash scripts/setup-and-build.sh
 ```
-This installs Android cmdline-tools + SDK (platform 34, build-tools 34.0.0) to `~/android-sdk` if missing, generates a debug keystore, and runs `./gradlew assembleRelease`. Output: `app/build/outputs/apk/release/app-release.apk`.
 
-## Install on device
-```bash
-adb install -r app/build/outputs/apk/release/app-release.apk
-```
-Or copy the APK to the phone and tap it (enable "Install unknown apps" for your file manager).
+Installs the Android SDK to `~/android-sdk` if it is missing and runs `./gradlew assembleRelease`. The APK lands in `app/build/outputs/apk/release/app-release.apk`; a built copy is committed at `release/20MB-v2.0.apk`.
 
-## How the sizing works
-```
-budget_bits = target_bytes * 8 * 0.92            # 8% mux/container safety margin
-video_bps   = (budget_bits / duration_sec) - 96 kbps (audio) - 8 kbps (mux)
-video_bps   = max(video_bps, 150 kbps)           # floor
-resolution  = largest tier in {1080,720,540,480,360,240}p where
-              bits_per_pixel @ 30 fps >= 0.08
-```
-The "Recompress tighter" button on the Done screen recomputes using the *actual* output size as the new baseline if the first pass overshoots.
+Tests:
+
+- `./gradlew :app:testDebugUnitTest` covers the size planner and the storage retention rule.
+- `./gradlew :app:connectedDebugAndroidTest` runs the real encoder on a connected phone or emulator: downscaling, 60 to 30 fps, audio re-encode, and cleanup on cancel.
 
 ## Layout
+
 ```
 app/src/main/java/app/eightmb/
-  engine/    BitrateCalculator, VideoProbe, CompressionEngine (Media3 Transformer)
-  vm/        CompressViewModel (UiState sealed hierarchy)
-  service/   CompressionService (mediaProcessing FGS)
-  data/      TargetSize, MediaStoreSaver, RecentCompressionsStore (DataStore)
-  ui/        Compose screens — HomeScreen, CompressingScreen, DoneScreen, ErrorScreen
+  MainActivity.kt          screens + share/open intents
+  CompressViewModel.kt     the one job: probe, plan, encode, retry
+  CompressionService.kt    foreground notification while encoding
+  engine/                  SizePlanner, VideoProbe, Transcoder (Media3)
+  data/Storage.kt          temp files, cleanup, save to gallery
+  ui/                      Kit (palette, type, button, segmented), Screens, Format
 ```
 
-Unit tests: `./gradlew :app:testDebugUnitTest` — covers bitrate calculator edge cases.
+The UI is Compose foundation only, with no Material library: warm paper background, ink text, one clay accent, serif headings, no shadows or gradients. Light and dark follow the system.

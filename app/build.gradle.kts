@@ -9,12 +9,14 @@ android {
     compileSdk = 35
 
     defaultConfig {
+        // Same id and signing key as v1 so this installs as an update and can
+        // clean up the files v1 left behind.
         applicationId = "app.eightmb"
-        minSdk = 26
+        minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
-        vectorDrawables { useSupportLibrary = true }
+        versionCode = 2
+        versionName = "2.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -29,7 +31,6 @@ android {
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("shared")
-            isMinifyEnabled = false
         }
         release {
             isMinifyEnabled = true
@@ -56,11 +57,12 @@ android {
         resources {
             excludes += setOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/*.version",
                 "META-INF/DEPENDENCIES",
-                "META-INF/LICENSE",
-                "META-INF/LICENSE.txt",
-                "META-INF/NOTICE",
-                "META-INF/NOTICE.txt",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
             )
         }
     }
@@ -71,25 +73,16 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.service)
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
-    implementation(libs.compose.ui.graphics)
-    implementation(libs.compose.ui.tooling.preview)
-    implementation(libs.compose.material3)
-    implementation(libs.compose.material3.window.size)
-    implementation(libs.compose.material.icons.extended)
-    debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.compose.foundation)
 
-    implementation(libs.coil.compose)
-    implementation(libs.coil.video)
-    implementation(libs.datastore.preferences)
-    implementation(libs.accompanist.permissions)
     implementation(libs.media3.transformer)
     implementation(libs.media3.effect)
     implementation(libs.media3.common)
-    implementation(libs.media3.exoplayer)
 
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
